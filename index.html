@@ -204,7 +204,7 @@ section{position:relative}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
 .tags span{font:400 12px var(--m);letter-spacing:.03em;border:1px solid var(--line);border-radius:999px;padding:6px 13px}
 .media{margin-top:clamp(30px,5vw,60px);background:var(--night);aspect-ratio:16/9;position:relative;overflow:hidden}
-.media video,.media iframe{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:cover}
+.media video,.media iframe,.media img{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:cover}
 .media-note{margin-top:10px;display:flex;justify-content:space-between;gap:1rem;color:var(--mut)}
 .media-note a{text-underline-offset:3px}
 .case-nav{display:grid;gap:0;margin-top:clamp(50px,8vw,100px);border-top:1px solid var(--ink)}
@@ -492,7 +492,7 @@ var P=[
   txt:['Production d’animations cinématiques 3D et de vidéos techniques pour illustrer le fonctionnement d’équipements électriques industriels. Mécanismes articulés, montage vidéo pour le client.'],
   meta:[['Entreprise','SIE Electric'],['Logiciel','Catia 3D'],['Durée','8 semaines'],['Type','Animation client livrée'],['Secteur','Électrotechnique']],
   tags:['Catia 3D','Animation','Vidéo technique','Montage','Communication client'],
-  media:{t:'video',src:'sie.mp4',poster:'sie-poster.jpg',label:'Animation cinématique SIE Electric'}},
+  media:{t:'img',src:'sie.gif',label:'Animation cinématique SIE Electric'}},
  {id:'metropole',n:'03',c:'c3',year:'2024',cat:'Collectivité',co:'Le Havre Seine Métropole',title:'Numérisation & archivage',
   txt:['Numérisation et archivage de précision pour la collectivité havraise : numérisation, repérage et archivage de cartes topographiques pour les services d’urbanisme et d’infrastructure.','Relevés topographiques, données géospatiales et livrables SIG.'],
   meta:[['Entreprise','Le Havre Seine Métropole'],['Domaine','Topographie & SIG'],['Durée','5 semaines'],['Données','Géospatiales / GIS'],['Usage','Urbanisme & infrastructures']],
@@ -565,7 +565,8 @@ var cs=$('#case'),csb=$('#case-body'),cur=-1,lastFocus=null;
 function render(i){
   var p=P[i],nx=P[(i+1)%P.length],pv=P[(i+P.length-1)%P.length],m='';
   if(p.media){
-    if(p.media.t==='video')m='<div class="media"><video src="'+p.media.src+'" poster="'+p.media.poster+'" controls autoplay muted loop playsinline preload="metadata" aria-label="'+esc(p.media.label)+'"></video></div>';
+    if(p.media.t==='img')m='<div class="media"><img src="'+p.media.src+'" alt="'+esc(p.media.label)+'" decoding="async"></div>';
+    else if(p.media.t==='video')m='<div class="media"><video src="'+p.media.src+'" poster="'+p.media.poster+'" controls autoplay muted loop playsinline preload="metadata" aria-label="'+esc(p.media.label)+'"></video></div>';
     else m='<div class="media"><iframe src="'+p.media.src+'" title="'+esc(p.media.label)+'" loading="lazy" allowfullscreen allow="fullscreen"></iframe></div><p class="media-note mono"><span>Présentation Canva</span><a href="'+p.media.link+'" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet ↗</a></p>';
   }
   csb.innerHTML='<div class="case-band '+p.c+'" style="--c:var(--cc);--t:var(--ct)"><span class="mono">'+esc(p.cat)+' · '+esc(p.year)+'</span><span class="big" aria-hidden="true">'+p.n+'</span></div>'+
@@ -722,5 +723,5 @@ overture(false);
 <script src="assets/js/parcours.js"></script>
 <script src="assets/js/i18n.js"></script>
 <script src="assets/js/cms.js"></script>
-<script src="assets/js/lynx-intro.js"></script>
+  <script src="lynx-intro.js"></script>
 </html>
