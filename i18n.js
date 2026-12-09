@@ -10,7 +10,7 @@
     'Ouverture du portfolio': 'Opening portfolio', 'Le Havre, Normandie': 'Le Havre, Normandy',
     'Travaux': 'Work', 'Projets choisis': 'Selected projects', 'Parcours': 'Background', 'Études & stages': 'Education & internships',
     'Compétences': 'Skills', 'Logiciels & habilitations': 'Software & certifications', 'Stage 2027': 'Internship 2027',
-    'Fermer': 'Close', 'Aller au contenu': 'Skip to content', 'Navigation principale': 'Main navigation', 'Menu mobile': 'Mobile menu',
+    'Fermer': 'Close', 'Passer l’ouverture': 'Skip intro', 'Aller au contenu': 'Skip to content', 'Navigation principale': 'Main navigation', 'Menu mobile': 'Mobile menu',
     'Navigation': 'Navigation', 'Étude de cas': 'Case study',
     /* hero */
     'Portfolio technique · BTS ATI': 'Technical portfolio · BTS ATI',
@@ -171,9 +171,9 @@
   btn.id = 'lang'; btn.type = 'button'; btn.setAttribute('data-noi18n', '');
   btn.innerHTML = '<span>FR</span><span>/</span><span>EN</span>';
   var st = document.createElement('style');
-  st.textContent = '#lang{font:500 13px var(--m,"Geist Mono",monospace);letter-spacing:.06em;text-transform:uppercase;min-height:44px;min-width:44px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;color:#fff}' +
-    '#lang span{opacity:.45;transition:opacity .25s}#lang span.on{opacity:1}#lang:focus-visible{outline:2px solid #fff}' +
-    '@media(max-width:899px){#lang{margin-left:auto;margin-right:4px}}';
+  st.textContent = '#lang{font:500 13px var(--m,"Geist Mono",monospace);letter-spacing:.06em;text-transform:uppercase;min-height:44px;min-width:44px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;color:inherit}' +
+    '#lang span{opacity:.62;transition:opacity .25s}#lang span.on{opacity:1}#lang:focus-visible{outline:2px solid currentColor}' +
+    '@media(max-width:899px){#lang{margin-right:4px}}';
   document.head.appendChild(st);
   var bar = document.getElementById('bar'), mb = document.getElementById('mbtn');
   if (bar) bar.insertBefore(btn, mb || null); else document.body.appendChild(btn);
