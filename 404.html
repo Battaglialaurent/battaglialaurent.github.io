@@ -111,14 +111,14 @@
 
         /* ── Jeu ── */
         :root { --txt: rgba(200, 208, 216, .72); }
-        #pac {
+        #pac, #chess {
             position: fixed; inset: 0; z-index: 5; background: var(--bg);
             display: flex; flex-direction: column; align-items: center; justify-content: center;
             gap: 10px; touch-action: none; user-select: none; -webkit-user-select: none;
             height: 100vh; height: 100dvh;
         }
-        #pac[hidden] { display: none; }
-        #pac:focus { outline: none; }
+        #pac[hidden], #chess[hidden] { display: none; }
+        #pac:focus, #chess:focus { outline: none; }
         .pac-hud, .pac-foot {
             display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
             gap: 8px 26px; font-size: .7rem; letter-spacing: .18em; text-transform: uppercase;
@@ -138,11 +138,28 @@
         }
         .pac-foot button:hover, .pac-foot button:focus-visible { background: var(--gold); color: var(--bg); outline: none; }
         @media (max-width: 520px) { .pac-hud, .pac-foot { font-size: .62rem; gap: 6px 16px; } }
+
+        /* ── Easter egg échecs : le « 4 » devient un cavalier au survol ── */
+        .four { display: inline-block; position: relative; cursor: pointer; }
+        .four::after {
+            content: ""; position: absolute; left: 50%; top: 50%;
+            width: .8em; height: .8em; margin: -.4em 0 0 -.4em; opacity: 0;
+            background: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20100%20100'%3E%3Cpath%20fill='%23e9c46a'%20d='M26%2084V78C26%2064%2038%2058%2044%2046C38%2048%2032%2052%2024%2058C20%2056%2020%2050%2024%2044L38%2028L40%2016L48%2024C66%2026%2080%2044%2078%2066C77%2074%2076%2080%2078%2084Z'/%3E%3C/svg%3E") center / contain no-repeat;
+        }
+        @media (hover: hover) {
+            .four:hover { color: transparent; }
+            .four:hover::after { opacity: 1; animation: rock .6s ease-in-out infinite alternate; }
+        }
+        @keyframes rock { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+        @media (prefers-reduced-motion: reduce) { .four:hover::after { animation: none; } }
+        #chess .pac-foot button { padding: 7px 13px; }
+        #chess .pac-foot button:disabled { opacity: .35; cursor: default; background: none; color: var(--gold); }
+        #chCv { display: block; border: 1px solid rgba(201,170,110,.25); cursor: pointer; touch-action: none; }
     </style>
 </head>
 <body>
 
-    <h1 class="error-code">4<span class="zero" id="zero">0</span>4</h1>
+    <h1 class="error-code"><span class="four">4</span><span class="zero" id="zero">0</span><span class="four">4</span></h1>
     <div class="status-msg">Défaut d'adressage — Système Critique</div>
     
     <p class="description">
@@ -168,6 +185,18 @@
         <div class="pac-foot">
             <span>Flèches ou ZQSD · glisser au doigt · P pause · M son</span>
             <button type="button" id="pQuit">Quitter · Échap</button>
+        </div>
+    </div>
+
+    <div id="chess" hidden role="dialog" aria-modal="true" aria-label="Mini-jeu d'échecs" tabindex="-1">
+        <div class="pac-hud"><span id="cStatus" aria-live="polite">À vous de jouer</span></div>
+        <canvas id="chCv" aria-label="Échiquier"></canvas>
+        <div class="pac-foot">
+            <button type="button" id="cNew">Nouvelle partie</button>
+            <button type="button" id="cUndo">Annuler</button>
+            <button type="button" id="cLvl">Niveau · Moyen</button>
+            <button type="button" id="cSide">Vous · Blancs</button>
+            <button type="button" id="cQuit">Quitter · Échap</button>
         </div>
     </div>
 
@@ -587,6 +616,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var k = e.key;
     if (!opened) {
+      if (!document.getElementById('chess').hidden) return;
       if (k.length === 1) { typed = (typed + k.toLowerCase()).slice(-6); if (typed === 'pacman') { typed = ''; openGame(); } }
       return;
     }
@@ -621,5 +651,461 @@
 })();
 </script>
 
+
+<script>
+/* Mini jeu d'échecs caché : clic sur un « 4 », ou taper « echecs » / « chess ». */
+(function () {
+'use strict';
+/* ===== Moteur d'échecs : plateau 64 cases, index 0 = a8 … 63 = h1 ; blancs > 0, noirs < 0 ; 1=P 2=N 3=B 4=R 5=Q 6=K ===== */
+var PV = [0, 100, 320, 330, 500, 900, 0];
+var N_OFF = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+var K_OFF = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+var B_DIR = [[-1,-1],[-1,1],[1,-1],[1,1]], R_DIR = [[-1,0],[1,0],[0,-1],[0,1]];
+var PST = [null,
+ [0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10, 5,5,10,25,25,10,5,5, 0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5, 5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0],
+ [-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40, -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30, -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30, -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50],
+ [-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10, -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10, -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20],
+ [0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0],
+ [-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5, 0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20]
+];
+var KMG = [-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10, 20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20];
+var KEG = [-50,-40,-30,-20,-20,-30,-40,-50, -30,-20,-10,0,0,-10,-20,-30, -30,-10,20,30,30,20,-10,-30, -30,-10,30,40,40,30,-10,-30, -30,-10,30,40,40,30,-10,-30, -30,-10,20,30,30,20,-10,-30, -30,-30,0,0,0,0,-30,-30, -50,-30,-30,-30,-30,-30,-30,-50];
+
+function fromFEN(fen) {
+  var p = fen.split(' '), b = new Int8Array(64), r = 0, c = 0, i, ch;
+  for (i = 0; i < p[0].length; i++) {
+    ch = p[0][i];
+    if (ch === '/') { r++; c = 0; }
+    else if (ch >= '1' && ch <= '8') c += +ch;
+    else { var t = 'pnbrqk'.indexOf(ch.toLowerCase()) + 1; b[r * 8 + c] = ch === ch.toLowerCase() ? -t : t; c++; }
+  }
+  var cs = 0;
+  if (p[2].indexOf('K') >= 0) cs |= 1; if (p[2].indexOf('Q') >= 0) cs |= 2;
+  if (p[2].indexOf('k') >= 0) cs |= 4; if (p[2].indexOf('q') >= 0) cs |= 8;
+  var ep = p[3] === '-' ? -1 : (8 - (+p[3][1])) * 8 + (p[3].charCodeAt(0) - 97);
+  return { b: b, turn: p[1] === 'w' ? 1 : -1, castle: cs, ep: ep, half: +p[4] || 0, full: +p[5] || 1 };
+}
+function newState() { return fromFEN('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'); }
+
+function attacked(b, sq, by) {
+  var r = sq >> 3, c = sq & 7, i, rr, cc, p, d, pr = r + by;
+  if (pr >= 0 && pr < 8) {
+    if (c > 0 && b[pr * 8 + c - 1] === by) return true;
+    if (c < 7 && b[pr * 8 + c + 1] === by) return true;
+  }
+  for (i = 0; i < 8; i++) {
+    rr = r + N_OFF[i][0]; cc = c + N_OFF[i][1];
+    if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === 2 * by) return true;
+    rr = r + K_OFF[i][0]; cc = c + K_OFF[i][1];
+    if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === 6 * by) return true;
+  }
+  for (i = 0; i < 4; i++) {
+    d = B_DIR[i]; rr = r + d[0]; cc = c + d[1];
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      p = b[rr * 8 + cc];
+      if (p) { if (p === 3 * by || p === 5 * by) return true; break; }
+      rr += d[0]; cc += d[1];
+    }
+    d = R_DIR[i]; rr = r + d[0]; cc = c + d[1];
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      p = b[rr * 8 + cc];
+      if (p) { if (p === 4 * by || p === 5 * by) return true; break; }
+      rr += d[0]; cc += d[1];
+    }
+  }
+  return false;
+}
+function kingSq(b, t) { for (var i = 0; i < 64; i++) if (b[i] === 6 * t) return i; return -1; }
+function inCheck(s) { return attacked(s.b, kingSq(s.b, s.turn), -s.turn); }
+
+function genMoves(s, capsOnly) {
+  var b = s.b, t = s.turn, out = [], sq, p, r, c, i, rr, cc, tsq, tg, d, k;
+  var PR = [5, 4, 3, 2];
+  function add(f, to, pc, cap, pr, e) { out.push({ f: f, t: to, p: pc, c: cap, pr: pr, e: e, sc: 0 }); }
+  for (sq = 0; sq < 64; sq++) {
+    p = b[sq] * t; if (p <= 0) continue;
+    r = sq >> 3; c = sq & 7;
+    if (p === 1) {
+      var fwd = -t, nr = r + fwd, promoRow = t === 1 ? 0 : 7, startRow = t === 1 ? 6 : 1;
+      if (nr >= 0 && nr < 8 && !b[nr * 8 + c]) {
+        if (nr === promoRow) { for (k = 0; k < 4; k++) add(sq, nr * 8 + c, 1, 0, PR[k], 0); }
+        else if (!capsOnly) {
+          add(sq, nr * 8 + c, 1, 0, 0, 0);
+          if (r === startRow && !b[(r + 2 * fwd) * 8 + c]) add(sq, (r + 2 * fwd) * 8 + c, 1, 0, 0, 0);
+        }
+      }
+      for (d = -1; d <= 1; d += 2) {
+        cc = c + d; if (cc < 0 || cc > 7 || nr < 0 || nr > 7) continue;
+        tsq = nr * 8 + cc; tg = b[tsq];
+        if (tg * t < 0) {
+          if (nr === promoRow) { for (k = 0; k < 4; k++) add(sq, tsq, 1, tg, PR[k], 0); }
+          else add(sq, tsq, 1, tg, 0, 0);
+        } else if (!tg && tsq === s.ep) add(sq, tsq, 1, -t, 0, 1);
+      }
+    } else if (p === 2 || p === 6) {
+      var offs = p === 2 ? N_OFF : K_OFF;
+      for (i = 0; i < 8; i++) {
+        rr = r + offs[i][0]; cc = c + offs[i][1];
+        if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+        tsq = rr * 8 + cc; tg = b[tsq];
+        if (tg * t > 0) continue;
+        if (tg) add(sq, tsq, p, tg, 0, 0); else if (!capsOnly) add(sq, tsq, p, 0, 0, 0);
+      }
+      if (p === 6 && !capsOnly) {
+        var home = t === 1 ? 60 : 4;
+        if (sq === home && !attacked(b, sq, -t)) {
+          if ((s.castle & (t === 1 ? 1 : 4)) && !b[home + 1] && !b[home + 2] && b[home + 3] === 4 * t && !attacked(b, home + 1, -t) && !attacked(b, home + 2, -t)) add(sq, home + 2, 6, 0, 0, 2);
+          if ((s.castle & (t === 1 ? 2 : 8)) && !b[home - 1] && !b[home - 2] && !b[home - 3] && b[home - 4] === 4 * t && !attacked(b, home - 1, -t) && !attacked(b, home - 2, -t)) add(sq, home - 2, 6, 0, 0, 2);
+        }
+      }
+    } else {
+      for (i = 0; i < 4; i++) {
+        for (k = 0; k < 2; k++) {
+          if (k === 0 && p === 4) continue; if (k === 1 && p === 3) continue;
+          d = k === 0 ? B_DIR[i] : R_DIR[i]; rr = r + d[0]; cc = c + d[1];
+          while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+            tsq = rr * 8 + cc; tg = b[tsq];
+            if (tg * t > 0) break;
+            if (tg) { add(sq, tsq, p, tg, 0, 0); break; }
+            if (!capsOnly) add(sq, tsq, p, 0, 0, 0);
+            rr += d[0]; cc += d[1];
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+function make(s, m) {
+  var b = new Int8Array(s.b), t = s.turn, p = b[m.f], ap = p < 0 ? -p : p;
+  b[m.f] = 0;
+  if (m.e === 1) b[m.t + (t === 1 ? 8 : -8)] = 0;
+  b[m.t] = m.pr ? m.pr * t : p;
+  if (m.e === 2) { if (m.t > m.f) { b[m.f + 1] = b[m.f + 3]; b[m.f + 3] = 0; } else { b[m.f - 1] = b[m.f - 4]; b[m.f - 4] = 0; } }
+  var cs = s.castle;
+  if (m.f === 60 || m.t === 60) cs &= ~3; if (m.f === 4 || m.t === 4) cs &= ~12;
+  if (m.f === 63 || m.t === 63) cs &= ~1; if (m.f === 56 || m.t === 56) cs &= ~2;
+  if (m.f === 7 || m.t === 7) cs &= ~4; if (m.f === 0 || m.t === 0) cs &= ~8;
+  var ep = (ap === 1 && (m.t - m.f === 16 || m.f - m.t === 16)) ? (m.f + m.t) >> 1 : -1;
+  return { b: b, turn: -t, castle: cs, ep: ep, half: (ap === 1 || m.c) ? 0 : s.half + 1, full: s.full + (t === -1 ? 1 : 0) };
+}
+function legal(s, capsOnly) {
+  var ms = genMoves(s, capsOnly), out = [], t = s.turn, k0 = kingSq(s.b, t), i, m, ns;
+  for (i = 0; i < ms.length; i++) {
+    m = ms[i]; ns = make(s, m);
+    if (!attacked(ns.b, m.p === 6 ? m.t : k0, -t)) out.push(m);
+  }
+  return out;
+}
+function perft(s, d) { if (d === 0) return 1; var ms = legal(s), n = 0; for (var i = 0; i < ms.length; i++) n += d === 1 ? 1 : perft(make(s, ms[i]), d - 1); return n; }
+
+/* ----- Évaluation & recherche ----- */
+var INF = 1e6, MATE = 100000, deadline = 0, aborted = false, nodes = 0;
+function evaluate(s) {
+  var b = s.b, sc = 0, i, p, a, w, nonPawn = 0, wk = 0, bk = 0, wb = 0, bb = 0;
+  for (i = 0; i < 64; i++) {
+    p = b[i]; if (!p) continue;
+    w = p > 0; a = w ? p : -p;
+    var v = PV[a] + (a === 6 ? 0 : PST[a][w ? i : i ^ 56]);
+    sc += w ? v : -v;
+    if (a > 1 && a < 6) nonPawn += PV[a];
+    if (a === 6) { if (w) wk = i; else bk = i; }
+    if (a === 3) { if (w) wb++; else bb++; }
+  }
+  if (wb > 1) sc += 30; if (bb > 1) sc -= 30;
+  var end = nonPawn < 2600;
+  sc += (end ? KEG : KMG)[wk] - (end ? KEG : KMG)[bk ^ 56];
+  if (end && (sc > 300 || sc < -300)) {
+    var lk = sc > 0 ? bk : wk, wn = sc > 0 ? wk : bk;
+    var lr = lk >> 3, lc = lk & 7, cd = Math.max(3 - lr, lr - 4) + Math.max(3 - lc, lc - 4);
+    var dist = Math.abs((lk >> 3) - (wn >> 3)) + Math.abs((lk & 7) - (wn & 7));
+    var bonus = 10 * cd + 4 * (14 - dist);
+    sc += sc > 0 ? bonus : -bonus;
+  }
+  return s.turn * sc;
+}
+function orderMoves(ms, first) {
+  for (var i = 0; i < ms.length; i++) {
+    var m = ms[i], c = m.c < 0 ? -m.c : m.c;
+    m.sc = (c ? 1000 + 10 * PV[c] - PV[m.p] : 0) + (m.pr ? PV[m.pr] : 0);
+    if (first && m.f === first.f && m.t === first.t && m.pr === first.pr) m.sc += 1e5;
+  }
+  ms.sort(function (x, y) { return y.sc - x.sc; });
+}
+function qsearch(s, a, b, ply, qd) {
+  if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
+  if (aborted) return 0;
+  var chk = inCheck(s), best, i, sc, ms;
+  if (!chk) { best = evaluate(s); if (best >= b) return best; if (best > a) a = best; if (qd <= 0) return best; }
+  else { best = -INF; if (qd < -3) return evaluate(s); }
+  ms = legal(s, !chk);
+  if (chk && !ms.length) return -MATE + ply;
+  orderMoves(ms);
+  for (i = 0; i < ms.length; i++) {
+    sc = -qsearch(make(s, ms[i]), -b, -a, ply + 1, qd - 1);
+    if (aborted) return 0;
+    if (sc > best) { best = sc; if (sc > a) { a = sc; if (a >= b) break; } }
+  }
+  return best;
+}
+function negamax(s, d, a, b, ply) {
+  if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
+  if (aborted) return 0;
+  if (s.half >= 100) return 0;
+  if (d <= 0) return qsearch(s, a, b, ply, 4);
+  var ms = legal(s), best = -INF, i, sc;
+  if (!ms.length) return inCheck(s) ? -MATE + ply : 0;
+  orderMoves(ms);
+  for (i = 0; i < ms.length; i++) {
+    sc = -negamax(make(s, ms[i]), d - 1, -b, -a, ply + 1);
+    if (aborted) return 0;
+    if (sc > best) { best = sc; if (sc > a) { a = sc; if (a >= b) break; } }
+  }
+  return best;
+}
+var LEVELS = [{ depth: 1, time: 300, tol: 140 }, { depth: 2, time: 600, tol: 18 }, { depth: 5, time: 900, tol: 6 }];
+function chooseMove(s, level) {
+  var cfg = LEVELS[level], ms = legal(s), done = null, prev = null, d, i, cur, alpha, bestSc, sc, bestMove;
+  if (ms.length <= 1) return ms[0];
+  nodes = 0; aborted = false;
+  for (d = 1; d <= cfg.depth; d++) {
+    deadline = d === 1 ? Infinity : Date.now() + cfg.time;
+    if (d === 2) deadline = Date.now() + cfg.time;
+    cur = []; bestSc = -INF; alpha = -INF; bestMove = null;
+    orderMoves(ms, prev);
+    for (i = 0; i < ms.length; i++) {
+      sc = -negamax(make(s, ms[i]), d - 1, -INF, -alpha, 1);
+      if (aborted) break;
+      cur.push({ m: ms[i], sc: sc });
+      if (sc > bestSc) { bestSc = sc; bestMove = ms[i]; alpha = bestSc - cfg.tol; }
+    }
+    if (aborted) break;
+    done = { list: cur, best: bestSc }; prev = bestMove;
+    if (bestSc > MATE / 2) break;
+  }
+  var tol = done.best > MATE / 2 ? 0 : cfg.tol, c = done.list.filter(function (x) { return x.sc >= done.best - tol; });
+  if (!c.length) c = done.list;
+  return c[Math.floor(Math.random() * c.length)].m;
+}
+
+  /* ===== Interface ===== */
+  var ov = document.getElementById('chess'), cv = document.getElementById('chCv'), cx = cv.getContext('2d');
+  var stEl = document.getElementById('cStatus'), bNew = document.getElementById('cNew'), bLvl = document.getElementById('cLvl'),
+      bSide = document.getElementById('cSide'), bUndo = document.getElementById('cUndo'), bQuit = document.getElementById('cQuit');
+  var hudEl = ov.querySelector('.pac-hud'), footEl = ov.querySelector('.pac-foot');
+  var LV = ['Facile', 'Moyen', 'Difficile'];
+  var LIGHT = '#cdbb8e', DARK = '#5f6c7d';
+  var cell = 40, dpr = 1, opened = false, lastFocus = null, typed = '';
+  var G = { s: null, hist: [], keys: [], player: 1, level: 1, sel: -1, lm: [], promo: null, over: null, check: false, thinking: false, token: 0, last: null };
+  try { var sv = localStorage.getItem('chess404-level'); if (sv !== null && +sv >= 0 && +sv <= 2) G.level = +sv; } catch (e) {}
+
+  /* Pièces dessinées en vectoriel (grille 100×100) */
+  var PD = {
+    1: ['M38 28a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z', 'M40 42C46 46 54 46 60 42C60 56 66 62 70 72H30C34 62 40 56 40 42Z', 'M25 72H75V84H25Z'],
+    2: ['M26 84V78C26 64 38 58 44 46C38 48 32 52 24 58C20 56 20 50 24 44L38 28L40 16L48 24C66 26 80 44 78 66C77 74 76 80 78 84Z'],
+    3: ['M44 16a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z', 'M50 24C66 34 68 50 58 60C62 64 66 68 70 74H30C34 68 38 64 42 60C32 50 34 34 50 24Z', 'M24 74H76V84H24Z'],
+    4: ['M28 16H40V26H46V16H54V26H60V16H72V36L64 44V66L72 74V84H28V74L36 66V44L28 36Z'],
+    5: ['M22 34L32 62L36 28L44 58L50 22L56 58L64 28L68 62L78 34L72 72H28Z', 'M17 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', 'M31 25a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', 'M45 19a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', 'M59 25a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', 'M73 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z', 'M24 72H76V84H24Z'],
+    6: ['M46 8H54V16H62V24H54V32H46V24H38V16H46Z', 'M50 34C72 36 78 56 68 72H32C22 56 28 36 50 34Z', 'M24 72H76V84H24Z']
+  };
+  var PS = { 3: ['M45 38L56 50'], 6: ['M36 56H64'] };         /* traits de détail */
+  var PF = { 2: ['M43 37a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z'] };  /* détails pleins (œil du cavalier) */
+  var P2 = {};
+  [1, 2, 3, 4, 5, 6].forEach(function (k) {
+    P2[k] = { body: PD[k].map(function (d) { return new Path2D(d); }), line: (PS[k] || []).map(function (d) { return new Path2D(d); }), dot: (PF[k] || []).map(function (d) { return new Path2D(d); }) };
+  });
+  function drawPiece(type, color, x, y) {
+    var w = color > 0, fill = w ? '#f6f0df' : '#15151f', line = w ? '#15151f' : '#dcc98f', o = P2[type];
+    cx.save(); cx.translate(x, y); cx.scale(cell / 100, cell / 100);
+    cx.lineJoin = 'round'; cx.lineCap = 'round'; cx.lineWidth = 3.4; cx.fillStyle = fill; cx.strokeStyle = line;
+    o.body.forEach(function (p) { cx.fill(p); cx.stroke(p); });
+    o.line.forEach(function (p) { cx.lineWidth = 3; cx.stroke(p); });
+    cx.fillStyle = line; o.dot.forEach(function (p) { cx.fill(p); });
+    cx.restore();
+  }
+
+  /* Partie */
+  function keyOf(s) { return Array.prototype.join.call(s.b, ',') + '|' + s.turn + '|' + s.castle; }
+  function insufficient(b) {
+    var n = 0, t = 0;
+    for (var i = 0; i < 64; i++) { var a = b[i] < 0 ? -b[i] : b[i]; if (a && a !== 6) { n++; t = a; } }
+    return n === 0 || (n === 1 && (t === 2 || t === 3));
+  }
+  function outcome() {
+    if (!G.lm.length) return G.check ? { t: 'mate', w: -G.s.turn } : { t: 'stalemate' };
+    if (G.s.half >= 100) return { t: 'draw', why: 'règle des 50 coups' };
+    var k = G.keys[G.keys.length - 1], n = 0;
+    G.keys.forEach(function (x) { if (x === k) n++; });
+    if (n >= 3) return { t: 'draw', why: 'triple répétition' };
+    if (insufficient(G.s.b)) return { t: 'draw', why: 'matériel insuffisant' };
+    return null;
+  }
+  function statusText() {
+    var o = G.over;
+    if (o) {
+      if (o.t === 'mate') return o.w === G.player ? 'Échec et mat · vous avez gagné' : 'Échec et mat · l’ordinateur gagne';
+      if (o.t === 'stalemate') return 'Pat · partie nulle';
+      return 'Partie nulle · ' + o.why;
+    }
+    if (G.thinking) return 'L’ordinateur réfléchit…';
+    return (G.check ? 'Échec ! ' : '') + 'À vous de jouer';
+  }
+  function refresh() {
+    G.lm = legal(G.s); G.check = inCheck(G.s); G.over = outcome();
+    stEl.textContent = statusText(); bUndo.disabled = !G.hist.length || G.thinking;
+    draw();
+  }
+  function newGame() {
+    G.s = newState(); G.hist = []; G.keys = [keyOf(G.s)]; G.sel = -1; G.promo = null; G.last = null; G.thinking = false; G.token++;
+    refresh(); aiTurn();
+  }
+  function apply(m) {
+    G.hist.push({ s: G.s, m: m }); G.s = make(G.s, m); G.keys.push(keyOf(G.s));
+    G.last = [m.f, m.t]; G.sel = -1; G.promo = null;
+    refresh(); aiTurn();
+  }
+  function aiTurn() {
+    if (G.over || G.s.turn === G.player) return;
+    G.thinking = true; stEl.textContent = statusText(); bUndo.disabled = true; draw();
+    var tok = G.token;
+    setTimeout(function () {
+      if (tok !== G.token) return;
+      var m = chooseMove(G.s, G.level); G.thinking = false; apply(m);
+    }, 90);
+  }
+  function undo() {
+    if (G.thinking || !G.hist.length) return;
+    do { var h = G.hist.pop(); G.s = h.s; G.keys.pop(); } while (G.s.turn !== G.player && G.hist.length);
+    G.last = G.hist.length ? [G.hist[G.hist.length - 1].m.f, G.hist[G.hist.length - 1].m.t] : null;
+    G.sel = -1; G.promo = null; G.token++; refresh(); aiTurn();
+  }
+
+  /* Rendu */
+  function toDisp(sq) { var r = sq >> 3, c = sq & 7; return G.player === -1 ? [7 - r, 7 - c] : [r, c]; }
+  function fromDisp(r, c) { return G.player === -1 ? (7 - r) * 8 + (7 - c) : r * 8 + c; }
+  function draw() {
+    var S = cell * 8, r, c, sq, d, i;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, S, S);
+    for (r = 0; r < 8; r++) for (c = 0; c < 8; c++) {
+      var light = (r + c) % 2 === 0;
+      cx.fillStyle = light ? LIGHT : DARK; cx.fillRect(c * cell, r * cell, cell, cell);
+    }
+    function tint(sqi, col) { var q = toDisp(sqi); cx.fillStyle = col; cx.fillRect(q[1] * cell, q[0] * cell, cell, cell); }
+    if (G.last) { tint(G.last[0], 'rgba(233,196,106,.42)'); tint(G.last[1], 'rgba(233,196,106,.42)'); }
+    if (G.sel >= 0) tint(G.sel, 'rgba(233,196,106,.7)');
+    if (G.check && !G.over || (G.over && G.over.t === 'mate')) {
+      var ks = kingSq(G.s.b, G.s.turn), q = toDisp(ks), gx = (q[1] + 0.5) * cell, gy = (q[0] + 0.5) * cell;
+      var gr = cx.createRadialGradient(gx, gy, cell * 0.08, gx, gy, cell * 0.62);
+      gr.addColorStop(0, 'rgba(255,95,86,.95)'); gr.addColorStop(1, 'rgba(255,95,86,0)');
+      cx.fillStyle = gr; cx.fillRect(q[1] * cell, q[0] * cell, cell, cell);
+    }
+    cx.font = '500 ' + Math.max(9, cell * 0.2) + 'px "DM Mono",monospace'; cx.textBaseline = 'top';
+    for (i = 0; i < 8; i++) {
+      var fileCh = 'abcdefgh'[G.player === -1 ? 7 - i : i], rankCh = String(G.player === -1 ? i + 1 : 8 - i);
+      cx.fillStyle = (7 + i) % 2 === 0 ? DARK : LIGHT; cx.textAlign = 'right'; cx.fillText(fileCh, (i + 1) * cell - cell * 0.07, 7 * cell + cell * 0.74);
+      cx.fillStyle = i % 2 === 0 ? DARK : LIGHT; cx.textAlign = 'left'; cx.fillText(rankCh, cell * 0.07, i * cell + cell * 0.06);
+    }
+    for (sq = 0; sq < 64; sq++) {
+      var p = G.s.b[sq]; if (!p) continue;
+      d = toDisp(sq); drawPiece(p < 0 ? -p : p, p, d[1] * cell, d[0] * cell);
+    }
+    if (G.sel >= 0 && !G.thinking) {
+      G.lm.forEach(function (m) {
+        if (m.f !== G.sel) return;
+        var q = toDisp(m.t), x = (q[1] + 0.5) * cell, y = (q[0] + 0.5) * cell;
+        if (G.s.b[m.t] || m.e === 1) { cx.strokeStyle = 'rgba(20,20,30,.5)'; cx.lineWidth = cell * 0.08; cx.beginPath(); cx.arc(x, y, cell * 0.43, 0, 6.2832); cx.stroke(); }
+        else { cx.fillStyle = 'rgba(20,20,30,.38)'; cx.beginPath(); cx.arc(x, y, cell * 0.15, 0, 6.2832); cx.fill(); }
+      });
+    }
+    if (G.promo) {
+      var x0 = (S - 4 * cell) / 2, y0 = (S - cell) / 2;
+      cx.fillStyle = 'rgba(5,5,10,.78)'; cx.fillRect(0, 0, S, S);
+      cx.fillStyle = '#e8dcc0'; cx.fillRect(x0 - 6, y0 - 6, 4 * cell + 12, cell + 12);
+      [5, 4, 3, 2].forEach(function (t, k) {
+        cx.fillStyle = k % 2 ? LIGHT : '#b9a97c'; cx.fillRect(x0 + k * cell, y0, cell, cell);
+        drawPiece(t, G.player, x0 + k * cell, y0);
+      });
+    }
+    if (G.over) {
+      cx.fillStyle = 'rgba(5,5,10,.72)'; cx.fillRect(0, S * 0.36, S, S * 0.28);
+      cx.textAlign = 'center'; cx.textBaseline = 'middle';
+      var t1 = G.over.t === 'mate' ? (G.over.w === G.player ? 'VICTOIRE' : 'DÉFAITE') : 'NULLE';
+      cx.fillStyle = G.over.t === 'mate' ? (G.over.w === G.player ? '#e9c46a' : '#ff5f56') : '#c8d0d8';
+      cx.font = '700 ' + cell * 0.8 + 'px "Syne","DM Mono",sans-serif'; cx.fillText(t1, S / 2, S * 0.46);
+      cx.fillStyle = 'rgba(200,208,216,.8)'; cx.font = cell * 0.3 + 'px "DM Mono",monospace';
+      cx.fillText('Nouvelle partie ou Annuler', S / 2, S * 0.555);
+    }
+  }
+  function fit() {
+    var S = Math.min(window.innerWidth - 24, window.innerHeight - hudEl.offsetHeight - footEl.offsetHeight - 44);
+    cell = Math.max(24, Math.min(76, Math.floor(S / 8))); dpr = window.devicePixelRatio || 1;
+    cv.style.width = cv.style.height = cell * 8 + 'px';
+    cv.width = cv.height = Math.round(cell * 8 * dpr);
+  }
+
+  /* Entrées */
+  cv.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (G.thinking || (G.over && !G.promo)) return;
+    var rc = cv.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top, S = cell * 8;
+    if (G.promo) {
+      var x0 = (S - 4 * cell) / 2, y0 = (S - cell) / 2;
+      if (x >= x0 && x < x0 + 4 * cell && y >= y0 && y < y0 + cell) {
+        var pr = [5, 4, 3, 2][Math.floor((x - x0) / cell)];
+        var mm = G.promo.filter(function (m) { return m.pr === pr; })[0];
+        if (mm) { apply(mm); return; }
+      }
+      G.promo = null; G.sel = -1; draw(); return;
+    }
+    if (G.s.turn !== G.player) return;
+    var c = Math.floor(x / cell), r = Math.floor(y / cell);
+    if (c < 0 || c > 7 || r < 0 || r > 7) return;
+    var sq = fromDisp(r, c), p = G.s.b[sq];
+    if (p * G.player > 0) { G.sel = (G.sel === sq) ? -1 : sq; draw(); return; }
+    if (G.sel >= 0) {
+      var ms = G.lm.filter(function (m) { return m.f === G.sel && m.t === sq; });
+      if (ms.length > 1) { G.promo = ms; draw(); return; }
+      if (ms.length === 1) { apply(ms[0]); return; }
+    }
+    G.sel = -1; draw();
+  });
+  function setLabels() { bLvl.textContent = 'Niveau · ' + LV[G.level]; bSide.textContent = 'Vous · ' + (G.player === 1 ? 'Blancs' : 'Noirs'); }
+  bNew.addEventListener('click', newGame);
+  bUndo.addEventListener('click', undo);
+  bLvl.addEventListener('click', function () { G.level = (G.level + 1) % 3; try { localStorage.setItem('chess404-level', String(G.level)); } catch (e) {} setLabels(); });
+  bSide.addEventListener('click', function () { G.player = -G.player; setLabels(); newGame(); });
+  bQuit.addEventListener('click', closeGame);
+
+  function openGame() {
+    if (opened) return;
+    opened = true; lastFocus = document.activeElement; ov.hidden = false; setLabels(); fit();
+    if (!G.s) newGame(); else refresh();
+    ov.focus({ preventScroll: true });
+  }
+  function closeGame() {
+    if (!opened) return;
+    opened = false; ov.hidden = true;
+    if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.four'), function (el) { el.addEventListener('click', openGame); });
+  window.addEventListener('resize', function () { if (opened) { fit(); draw(); } });
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key;
+    if (!opened) {
+      if (!document.getElementById('pac').hidden) return;
+      if (k.length === 1) {
+        typed = (typed + k.toLowerCase()).slice(-6);
+        if (/chess$|echecs$|échecs$/.test(typed)) { typed = ''; openGame(); }
+      }
+      return;
+    }
+    if (k === 'Escape') { closeGame(); e.preventDefault(); }
+    else if (k === 'n' || k === 'N') { newGame(); e.preventDefault(); }
+    else if (k === 'u' || k === 'U') { undo(); e.preventDefault(); }
+  });
+
+})();
+</script>
 </body>
 </html>
